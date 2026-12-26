@@ -134,3 +134,6 @@ Microsoft.Maui.IGraphicsView.MirrorContentForRtl.get -> bool
 static Microsoft.Maui.Handlers.GraphicsViewHandler.MapMirrorContentForRtl(Microsoft.Maui.Handlers.IGraphicsViewHandler! handler, Microsoft.Maui.IGraphicsView! graphicsView) -> void
 Microsoft.Maui.IButtonStroke.CornerRadius.get -> Microsoft.Maui.CornerRadius
 *REMOVED*Microsoft.Maui.IButtonStroke.CornerRadius.get -> int
+override Microsoft.Maui.Platform.MauiWKWebView.LoadRequest(Foundation.NSUrlRequest! request) -> WebKit.WKNavigation?
+Microsoft.Maui.IWebViewRequestDelegate
+Microsoft.Maui.IWebViewRequestDelegate.LoadUrl(string? url, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? headers) -> void
