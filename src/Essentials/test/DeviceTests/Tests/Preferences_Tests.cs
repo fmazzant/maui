@@ -15,6 +15,57 @@ namespace Microsoft.Maui.Essentials.DeviceTests
 
 		static DateTime testDateTime = new DateTime(2018, 05, 07);
 
+#if IOS || MACCATALYST
+		[Fact]
+		public void StandardUserDefaultsPeerRemainsUsable()
+		{
+			const string key = nameof(StandardUserDefaultsPeerRemainsUsable);
+			var defaults = Foundation.NSUserDefaults.StandardUserDefaults;
+
+			try
+			{
+				Preferences.Set(key, 42);
+				Assert.Equal(42, Preferences.Get(key, 0));
+
+				Assert.NotEqual(ObjCRuntime.NativeHandle.Zero, defaults.Handle);
+				Assert.Same(defaults, Foundation.NSUserDefaults.StandardUserDefaults);
+				Assert.Equal((nint)42, defaults.IntForKey(key));
+			}
+			finally
+			{
+				Preferences.Remove(key);
+			}
+		}
+
+		[Theory]
+		[InlineData(null)]
+		[InlineData(sharedNameTestData)]
+		public void GetRecognizesBoxedAndNullableDefaults(string sharedName)
+		{
+			const string key = nameof(GetRecognizesBoxedAndNullableDefaults);
+			var preferences = Preferences.Default;
+
+			try
+			{
+				preferences.Set(key, 42, sharedName);
+
+				Assert.Equal(42, Assert.IsType<int>(preferences.Get<object>(key, 0, sharedName)));
+				Assert.Equal(42, preferences.Get<int?>(key, 0, sharedName));
+				Assert.Null(preferences.Get<int?>(key, null, sharedName));
+
+				preferences.Set(key, 4.5, sharedName);
+				Assert.Equal(4.5, preferences.Get<double?>(key, 0, sharedName));
+
+				preferences.Set(key, testDateTime, sharedName);
+				Assert.Equal(testDateTime, preferences.Get<DateTime?>(key, DateTime.MinValue, sharedName));
+			}
+			finally
+			{
+				preferences.Remove(key, sharedName);
+			}
+		}
+#endif
+
 		#region Static method tests
 		[Theory]
 		[InlineData("datetime1", null)]
