@@ -159,6 +159,146 @@ namespace Microsoft.Maui.DeviceTests
 			});
 		}
 
+		[Fact]
+		public async Task TrackingSelectableHoldersDoesNotCompareJavaPeers()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const int holderCount = 20;
+				var items = Enumerable.Range(0, holderCount).Select(i => $"Item {i}").ToArray();
+				var view = new CollectionView { ItemsSource = items, SelectionMode = SelectionMode.Single };
+				var handler = CreateHandler<CollectionViewHandler>(view);
+				var adapter = handler.PlatformView.GetAdapter();
+				var clicked = typeof(SelectableViewHolder).GetField("Clicked",
+					System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+				var equalsCalls = new StrongBox<int>();
+				var holders = new EqualityCountingSelectableHolder[holderCount];
+				try
+				{
+					for (int i = 0; i < holderCount; i++)
+					{
+						holders[i] = new EqualityCountingSelectableHolder(
+							new global::Android.Widget.TextView(MauiContext.Context), equalsCalls);
+						adapter.OnBindViewHolder(holders[i], i);
+					}
+
+					equalsCalls.Value = 0;
+					var last = holders[holderCount - 1];
+					adapter.OnBindViewHolder(last, holderCount - 1);
+					adapter.OnViewRecycled(last);
+					Assert.Null(clicked.GetValue(last));
+					adapter.OnBindViewHolder(last, holderCount - 1);
+					Assert.Single(((System.Delegate)clicked.GetValue(last)).GetInvocationList());
+
+					// List<T>.Contains/Remove would call Java.Lang.Object.Equals, a JNI IsSameObject call per tracked holder.
+					Assert.Equal(0, equalsCalls.Value);
+				}
+				finally
+				{
+					foreach (var holder in holders)
+					{
+						if (holder is null)
+							continue;
+						adapter.OnViewRecycled(holder);
+						holder.ItemView.Dispose();
+						holder.Dispose();
+					}
+					((IElementHandler)handler).DisconnectHandler();
+				}
+			});
+		}
+
+		[Fact]
+		public async Task SelectableHoldersStaySubscribedOnceWhenRecycledOutOfOrder()
+		{
+			SetupBuilder();
+			await InvokeOnMainThreadAsync(() =>
+			{
+				const int holderCount = 10;
+				var items = Enumerable.Range(0, holderCount).Select(i => $"Item {i}").ToArray();
+				var view = new CollectionView { ItemsSource = items, SelectionMode = SelectionMode.Single };
+				var otherView = new CollectionView { ItemsSource = items, SelectionMode = SelectionMode.Single };
+				var handler = CreateHandler<CollectionViewHandler>(view);
+				var otherHandler = CreateHandler<CollectionViewHandler>(otherView);
+				var adapter = handler.PlatformView.GetAdapter();
+				var otherAdapter = otherHandler.PlatformView.GetAdapter();
+				var clicked = typeof(SelectableViewHolder).GetField("Clicked",
+					System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+				int Subscriptions(SelectableViewHolder holder) =>
+					(clicked.GetValue(holder) as System.Delegate)?.GetInvocationList().Length ?? 0;
+				var equalsCalls = new StrongBox<int>();
+				var holders = new EqualityCountingSelectableHolder[holderCount];
+				try
+				{
+					for (int i = 0; i < holderCount; i++)
+					{
+						holders[i] = new EqualityCountingSelectableHolder(
+							new global::Android.Widget.TextView(MauiContext.Context), equalsCalls);
+						adapter.OnBindViewHolder(holders[i], i);
+					}
+
+					// Recycling from the front and the middle shifts the holders tracked after them.
+					var recycled = new[] { 3, 0, 7, 4 };
+					foreach (var index in recycled)
+						adapter.OnViewRecycled(holders[index]);
+					adapter.OnBindViewHolder(holders[0], 0);
+					adapter.OnBindViewHolder(holders[4], 4);
+					for (int i = 0; i < holderCount; i++)
+					{
+						if (i is not (3 or 7))
+							adapter.OnBindViewHolder(holders[i], i);
+					}
+
+					for (int i = 0; i < holderCount; i++)
+						Assert.Equal(i is 3 or 7 ? 0 : 1, Subscriptions(holders[i]));
+
+					// A holder bound by a second adapter before the first recycled it is tracked by both.
+					var shared = holders[5];
+					otherAdapter.OnBindViewHolder(shared, 5);
+					Assert.Equal(2, Subscriptions(shared));
+					adapter.OnViewRecycled(shared);
+					Assert.Equal(1, Subscriptions(shared));
+					otherAdapter.OnBindViewHolder(shared, 5);
+					Assert.Equal(1, Subscriptions(shared));
+					otherAdapter.OnViewRecycled(shared);
+					Assert.Equal(0, Subscriptions(shared));
+					adapter.OnBindViewHolder(shared, 5);
+					Assert.Equal(1, Subscriptions(shared));
+
+					for (int i = holderCount - 1; i >= 0; i--)
+						adapter.OnViewRecycled(holders[i]);
+					Assert.All(holders, holder => Assert.Equal(0, Subscriptions(holder)));
+				}
+				finally
+				{
+					foreach (var holder in holders)
+					{
+						if (holder is null)
+							continue;
+						adapter.OnViewRecycled(holder);
+						otherAdapter.OnViewRecycled(holder);
+						holder.ItemView.Dispose();
+						holder.Dispose();
+					}
+					((IElementHandler)handler).DisconnectHandler();
+					((IElementHandler)otherHandler).DisconnectHandler();
+				}
+			});
+		}
+
+		sealed class EqualityCountingSelectableHolder(global::Android.Views.View view, StrongBox<int> equalsCalls)
+			: SelectableViewHolder(view, isSelectionEnabled: true)
+		{
+			public override bool Equals(object obj)
+			{
+				equalsCalls.Value++;
+				return base.Equals(obj);
+			}
+
+			public override int GetHashCode() => base.GetHashCode();
+		}
+
 		[Theory]
 		[InlineData(false)]
 		[InlineData(true)]
